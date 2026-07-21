@@ -1,0 +1,174 @@
+#!/data/data/com.termux/files/usr/bin/python
+"""GitHub discovery plus secure paired-PC authenticated operations.
+
+Public reads use GitHub's REST API. Private reads and writes invoke the PC's
+existing GitHub CLI authentication through codex-win; credentials never cross
+into Android, this project, logs, or the APK.
+"""
+
+import base64
+import json
+import pathlib
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
+CONFIG_PATH = PROJECT_ROOT / "config" / "github-account.json"
+USER_AGENT = "MichNvidiaAndroid-GitHub/1.0"
+
+
+def emit(payload, code=0):
+    print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+    raise SystemExit(code)
+
+
+def owner_name():
+    try:
+        owner = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))["owner"].strip()
+    except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+        owner = ""
+    if not owner:
+        emit({"ok": False, "error": "GitHub public owner is not configured"}, 2)
+    return owner
+
+
+def public_get(path):
+    request = urllib.request.Request(
+        "https://api.github.com" + path,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2026-03-10",
+            "User-Agent": USER_AGENT,
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:500]
+        emit({"ok": False, "mode": "public", "status": error.code, "error": detail}, 5)
+    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError) as error:
+        emit({"ok": False, "mode": "public", "error": type(error).__name__}, 5)
+
+
+def public_profile(owner):
+    profile = public_get("/users/" + urllib.parse.quote(owner, safe=""))
+    emit({
+        "ok": True,
+        "mode": "public",
+        "owner": profile.get("login"),
+        "name": profile.get("name"),
+        "profileUrl": profile.get("html_url"),
+        "publicRepos": profile.get("public_repos"),
+    })
+
+
+def public_repositories(owner, query=""):
+    repos = []
+    for page in range(1, 11):
+        path = "/users/{}/repos?per_page=100&type=owner&sort=updated&page={}".format(
+            urllib.parse.quote(owner, safe=""), page,
+        )
+        batch = public_get(path)
+        if not isinstance(batch, list):
+            break
+        repos.extend(batch)
+        if len(batch) < 100:
+            break
+    needle = query.casefold().strip()
+    output = []
+    for repo in repos if isinstance(repos, list) else []:
+        haystack = " ".join(str(repo.get(key) or "") for key in ("name", "full_name", "description", "topics")).casefold()
+        if needle and needle not in haystack:
+            continue
+        output.append({
+            "name": repo.get("name"),
+            "fullName": repo.get("full_name"),
+            "description": repo.get("description"),
+            "url": repo.get("html_url"),
+            "private": False,
+            "defaultBranch": repo.get("default_branch"),
+            "updatedAt": repo.get("updated_at"),
+        })
+    emit({"ok": True, "mode": "public", "owner": owner, "query": query, "count": len(output), "repositories": output})
+
+
+def windows_gh(arguments):
+    encoded = base64.b64encode(json.dumps(arguments, separators=(",", ":")).encode("utf-8")).decode("ascii")
+    command = (
+        "$ErrorActionPreference='Continue';"
+        "$raw=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + encoded + "'));"
+        "$argv=@(ConvertFrom-Json $raw);"
+        "$text=((& gh @argv 2>&1)|Out-String);"
+        "$code=$LASTEXITCODE;"
+        "[ordered]@{exitCode=$code;output=[string]$text}|ConvertTo-Json -Compress"
+    )
+    payload = json.dumps({"action": "powershell", "command": command}, separators=(",", ":"))
+    try:
+        completed = subprocess.run(
+            [str(PROJECT_ROOT / "bin" / "codex-win"), payload, "--timeout", "25", "--retries", "3"],
+            text=True,
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        emit({"ok": False, "mode": "paired-pc", "error": type(error).__name__, "credentialsCopied": False}, 5)
+    try:
+        result = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        result = {"ok": False, "error": (completed.stdout or completed.stderr).strip()[:800]}
+    result["mode"] = "paired-pc"
+    result["credentialsCopied"] = False
+    emit(result, 0 if completed.returncode == 0 and result.get("ok") else 5)
+
+
+def status(owner):
+    public_ok = False
+    profile = {}
+    try:
+        profile = public_get("/users/" + urllib.parse.quote(owner, safe=""))
+        public_ok = profile.get("login", "").casefold() == owner.casefold()
+    except SystemExit:
+        pass
+    completed = subprocess.run(
+        [str(PROJECT_ROOT / "bin" / "codex-win"), json.dumps({"action": "status"}), "--timeout", "5", "--retries", "1"],
+        text=True, capture_output=True, timeout=15, check=False,
+    )
+    try:
+        pc = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        pc = {"ok": False, "error": "unreadable gateway response"}
+    emit({
+        "ok": public_ok,
+        "owner": profile.get("login") or owner,
+        "publicRead": {"available": public_ok, "credentialsRequired": False},
+        "privateAndWrite": {"available": bool(pc.get("ok") and pc.get("verified")), "mode": "paired-pc", "credentialsCopied": False},
+        "pairedPc": {"verified": bool(pc.get("verified")), "host": pc.get("host") or pc.get("gatewayHost"), "error": pc.get("message") if not pc.get("ok") else None},
+    }, 0 if public_ok else 5)
+
+
+def main(argv):
+    owner = owner_name()
+    action = argv[0].lower() if argv else "status"
+    if action == "status":
+        status(owner)
+    if action == "profile":
+        public_profile(owner)
+    if action == "repos":
+        public_repositories(owner)
+    if action == "search":
+        public_repositories(owner, " ".join(argv[1:]))
+    if action == "auth":
+        windows_gh(["api", "user", "--jq", ".login"])
+    if action == "gh" and len(argv) > 1:
+        windows_gh(argv[1:])
+    emit({"ok": False, "error": "usage: codex-github status|profile|repos|search <text>|auth|gh <arguments...>"}, 2)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

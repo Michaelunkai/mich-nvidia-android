@@ -1,0 +1,4 @@
+interface:
+  display_name: "Senior Autonomy"
+  short_description: "Expert execution for complex device and project work"
+  default_prompt: "Use $senior-autonomy to complete this task end to end with the strongest available local capabilities."

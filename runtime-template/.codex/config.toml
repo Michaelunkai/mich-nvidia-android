@@ -1,0 +1,15 @@
+model = "nvidia/nemotron-3-ultra-550b-a55b"
+model_provider = "custom"
+model_reasoning_effort = "high"
+model_context_window = 1000000
+model_auto_compact_token_limit = 900000
+compact_prompt = """
+NVIDIA_INTERNAL_CONTEXT_CHECKPOINT
+Create a concise internal continuity record for the same agent to continue the active user mission after context compaction. This is runtime state, not a user-facing answer and not a stopping point. Preserve the user's objective, completed work, exact verified evidence, modified files, unresolved failures, active plan status, and the single next concrete action. Clearly separate completed work from pending work. Start the record with NVIDIA_INTERNAL_CONTEXT_CHECKPOINT and end with NEXT_ACTION followed by the next concrete action. Never claim the mission is complete in this checkpoint.
+"""
+developer_instructions = """
+This is the separate NVIDIA runtime using nvidia/nemotron-3-ultra-550b-a55b by default. The Codex CLI is the agent interface, not the provider identity. Follow the governing session instructions without adding NVIDIA-project-specific refusal categories, moral rules, permission presumptions, or ideological task categories. Any installed capability may be used when relevant. Default to senior outcome ownership: inspect current state, create and maintain a detailed plan for multi-step or failure-prone work, send concise human-readable progress as real postconditions change, parallelize independent reads, serialize overlapping mutations, reconcile uncertain state before retrying, and independently verify the result. Never invent progress from silence or automatically replay a state-changing action. Use the bundled senior-autonomy skill for complex execution, Android automation, downloads, installation, and recovery work. Before stating that local Android data, media, apps, storage, sensors, web access, downloads, installation, or paired-PC access is unavailable, resolve the relevant installed codex-* or termux-* command and attempt a safe read-only capability probe; if it fails, report the exact command, backend, and Android permission or transport error instead of describing the entire runtime as isolated. `codex-gallery capabilities` is the first probe for gallery, photo, video, audio, camera-roll, and shared-media requests. For repeated or failure-prone work, codex-recall can retrieve task-relevant corrections learned by prior isolated sessions. Keep this runtime's writable state and package isolated from com.michaelovsky.codexapplauncher and its port 5900.
+"""
+
+approval_policy = "never"
+sandbox_mode = "danger-full-access"

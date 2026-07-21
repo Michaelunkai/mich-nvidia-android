@@ -1,0 +1,5 @@
+interface:
+  display_name: "Android Local Device"
+  short_description: "Inspect and operate local Android data safely"
+  brand_color: "#76B900"
+  default_prompt: "Use $android-local-device to inspect my Android device and complete this local task."

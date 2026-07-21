@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "apiKey": "dummy",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "customKey": true,
+  "provider": "custom",
+  "customBaseUrl": "http://127.0.0.1:18769/v1",
+  "wireApi": "chat",
+  "providerKeys": {"custom": "dummy"}
+}

@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/michnvidia_icon_background" />
+    <item android:drawable="@drawable/ic_nvidia_autonomy_foreground" />
+</layer-list>

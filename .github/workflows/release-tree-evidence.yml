@@ -1,0 +1,24 @@
+name: Release tree evidence
+
+on:
+  push:
+    branches:
+      - "agent/release-*"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  tree-evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the exact release commit
+        uses: actions/checkout@v4
+      - name: Report immutable Git object identities
+        shell: bash
+        run: |
+          echo "COMMIT_SHA=$(git rev-parse HEAD)"
+          echo "TREE_SHA=$(git rev-parse 'HEAD^{tree}')"

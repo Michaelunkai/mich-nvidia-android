@@ -1,0 +1,44 @@
+#!/data/data/com.termux/files/usr/bin/python
+"""Return task-relevant lessons from the isolated NVIDIA memory."""
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+
+def tokens(value):
+    return {item for item in re.findall(r"[a-z0-9][a-z0-9_.-]{2,}", value.lower())}
+
+
+def main():
+    root_value = os.environ.get("CODEX_RUNTIME_ROOT", "").strip()
+    if not root_value:
+        print(json.dumps({"ok": False, "error": "CODEX_RUNTIME_ROOT is required"}))
+        return 2
+    lesson_file = Path(root_value) / "memory" / "lessons.md"
+    query = " ".join(sys.argv[1:]).strip()
+    try:
+        lines = [line[2:].strip() for line in lesson_file.read_text(encoding="utf-8").splitlines() if line.startswith("- ")]
+    except OSError:
+        lines = []
+    query_tokens = tokens(query)
+    ranked = []
+    total = max(len(lines), 1)
+    for index, lesson in enumerate(lines):
+        overlap = len(query_tokens & tokens(lesson))
+        if query_tokens and overlap == 0:
+            continue
+        recency = (index + 1) / total
+        ranked.append((overlap * 100 + recency, index, lesson))
+    if not query_tokens:
+        ranked = [(index / total, index, lesson) for index, lesson in enumerate(lines[-12:], start=max(0, len(lines) - 12))]
+    ranked.sort(reverse=True)
+    selected = [lesson for _, _, lesson in ranked[:12]]
+    print(json.dumps({"ok": True, "query": query, "lessonCount": len(lines), "matches": selected}, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
